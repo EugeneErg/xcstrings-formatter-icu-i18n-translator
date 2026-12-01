@@ -16,8 +16,15 @@ $formatters = ['xcstrings' => new XcstringsFormatter()];
 // the source strings and every translation the catalog already has
 $translator->addFile('xcstrings', 'Localizable', file_get_contents('Localizable.xcstrings'), 'en');
 
-// the source and the languages asked for; missing translations are machine-translated
-file_put_contents('Localizable.xcstrings', $translator->getFile('xcstrings', 'Localizable', 'de', 'ru', 'ja'));
+// the catalog as it is, with every language it holds translated; comments, states and other strings stay
+$catalog = file_get_contents('Localizable.xcstrings');
+file_put_contents('Localizable.xcstrings', $translator->updateFile('xcstrings', 'Localizable', $catalog));
+
+// add German, leave the other languages as they are
+file_put_contents('Localizable.xcstrings', $translator->updateFile('xcstrings', 'Localizable', $catalog, 'de'));
+
+// a new catalog of the source and the languages asked for
+$translator->getFile('xcstrings', 'Localizable', 'de', 'ru', 'ja');
 ```
 
 Requires `ext-intl`.
@@ -62,16 +69,21 @@ A string whose source text is its key has no source localization, as Xcode extra
 Refused, with an exception naming the string: other selects, named variables (`{name}`), exact numbers in a
 plural other than `=0`, offsets, dates, nested plurals, groups of keys.
 
-## What is not written back
+## Updating a catalog
 
-The translator stores the texts, not the file, so the catalog is written from them:
+`updateFile()` writes into the catalog as it is in the project:
 
-- `comment`, `extractionState` and the states of the original file are not kept; every unit is written as
-  `translated`. Xcode fills comments and extraction states again from the code at the next build.
-- Strings with `"shouldTranslate": false` are not written.
-- Substitutions get the name of their argument (`%#@files@` comes back as `%#@arg1@`).
+- the languages asked for (all languages of the catalog when none are) get their texts, missing ones
+  machine-translated;
+- a localization that already says the same text stays as it is, its state (`needs_review`…) included;
+- comments, extraction states, other languages, strings with `"shouldTranslate": false`, the substitution names
+  and the version of the file stay;
+- strings no longer in the source are removed, new ones are added at the end.
 
-Keep the catalog under version control and review the diff, as you would after Xcode's own export.
+A language whose texts are all `new` (added in Xcode, not translated yet) is a language of the catalog too.
+
+`getFile()` writes a new catalog from the translator's texts alone: no comments or extraction states, every unit
+`translated`, substitutions named after their argument, strings with `"shouldTranslate": false` left out.
 
 ## Development
 
