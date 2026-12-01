@@ -324,7 +324,10 @@ final class XcstringsFormatterTest extends TestCase
     {
         $json = (string) json_encode(['sourceLanguage' => 'en', 'strings' => ['%lld' => ['localizations' => ['ru' => $localization]]]]);
 
-        $this->assertSame(['en'], array_keys((new XcstringsFormatter())->parse($json, 'en')->trees));
+        $file = (new XcstringsFormatter())->parse($json, 'en');
+
+        $this->assertSame(['ru'], $file->targetLocales(), 'Russian is a language of the catalog');
+        $this->assertSame([], $file->trees['ru']->children, 'with nothing translated');
     }
 
     /**
