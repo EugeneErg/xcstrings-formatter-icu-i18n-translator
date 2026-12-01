@@ -67,6 +67,7 @@
 
     },
     "files_in_folders" : {
+      "comment" : "Two plurals in one sentence",
       "localizations" : {
         "en" : {
           "stringUnit" : {

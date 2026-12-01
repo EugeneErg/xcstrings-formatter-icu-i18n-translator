@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests;
 
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\FilePathContainer;
+use EugeneErg\IcuI18nTranslator\DataTransferObjects\Message;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationFile;
 use EugeneErg\IcuI18nTranslator\Testing\InMemoryTranslator;
 use EugeneErg\ICUMessageFormatParser\Parser;
@@ -34,8 +35,8 @@ final class FormatOverTest extends TestCase
     private static function file(string $russian): TranslationFile
     {
         return new TranslationFile('en', [
-            'en' => new FilePathContainer(['Hello' => (new Parser())->parse('Hello')]),
-            'ru' => new FilePathContainer(['Hello' => (new Parser())->parse($russian)]),
+            'en' => new FilePathContainer(['Hello' => new Message((new Parser())->parse('Hello'))]),
+            'ru' => new FilePathContainer(['Hello' => new Message((new Parser())->parse($russian))]),
         ]);
     }
 
@@ -110,12 +111,26 @@ final class FormatOverTest extends TestCase
     public function stringsNoLongerInTheSourceGoAndNewOnesComeLast(): void
     {
         $base = (string) json_encode(['sourceLanguage' => 'en', 'strings' => ['Old' => ['comment' => 'gone'], 'Hello' => ['comment' => 'kept']], 'version' => '1.1']);
-        $file = new TranslationFile('en', ['en' => new FilePathContainer(['New' => (new Parser())->parse('New'), 'Hello' => (new Parser())->parse('Hello')])]);
+        $file = new TranslationFile('en', ['en' => new FilePathContainer(['New' => new Message((new Parser())->parse('New')), 'Hello' => new Message((new Parser())->parse('Hello'))])]);
 
         $catalog = self::decode((new XcstringsFormatter())->formatOver($file, $base));
 
         $this->assertSame(['Hello' => ['comment' => 'kept'], 'New' => []], self::dig($catalog, 'strings'));
         $this->assertSame('1.1', self::dig($catalog, 'version'), 'the version of the file stays');
+    }
+
+    #[Test]
+    public function aCommentStaysAndAStringWithoutOneGetsTheNote(): void
+    {
+        $base = (string) json_encode(['sourceLanguage' => 'en', 'strings' => ['Hello' => ['comment' => 'kept']], 'version' => '1.1']);
+        $file = new TranslationFile('en', ['en' => new FilePathContainer([
+            'Hello' => new Message((new Parser())->parse('Hello'), note: 'stored'),
+            'New' => new Message((new Parser())->parse('New'), note: 'A button'),
+        ])]);
+
+        $catalog = self::decode((new XcstringsFormatter())->formatOver($file, $base));
+
+        $this->assertSame(['Hello' => ['comment' => 'kept'], 'New' => ['comment' => 'A button']], self::dig($catalog, 'strings'));
     }
 
     #[Test]

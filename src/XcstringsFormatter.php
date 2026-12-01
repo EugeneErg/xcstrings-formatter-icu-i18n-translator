@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace EugeneErg\XcstringsFormatterIcuI18nTranslator;
 
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\FilePathContainer;
+use EugeneErg\IcuI18nTranslator\DataTransferObjects\Message;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationFile;
 use EugeneErg\IcuI18nTranslator\FileLanguages;
 use EugeneErg\IcuI18nTranslator\MergingFormatterInterface;
@@ -88,13 +89,15 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
                 continue;
             }
 
+            $comment = is_string($string['comment'] ?? null) && $string['comment'] !== '' ? $string['comment'] : null;
+
             try {
                 foreach ($this->messages($key, $string, $source) as $language => $message) {
                     // a language whose texts are not translated yet is still a language of the catalog
                     $trees[$language] ??= [];
 
                     if ($message !== null) {
-                        $trees[$language][$key] = $message;
+                        $trees[$language][$key] = new Message($message, note: $comment);
                     }
                 }
             } catch (XcstringsException $exception) {
@@ -110,8 +113,11 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
         $strings = [];
 
         foreach ($this->sourceMessages($file) as $key => $message) {
-            $localizations = array_map(static fn (array $written): array => $written[1], $this->localizations($key, $message, $file));
-            $strings[$key] = $localizations === [] ? [] : ['localizations' => $localizations];
+            $localizations = array_map(static fn (array $written): array => $written[1], $this->localizations($key, $message->types, $file));
+            $strings[$key] = array_filter(
+                ['comment' => $message->note, 'localizations' => $localizations === [] ? null : $localizations],
+                static fn (array|string|null $value): bool => $value !== null,
+            );
         }
 
         return JsonWriter::encode([
@@ -124,7 +130,8 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
     /**
      * The catalog as it is, with the texts of $file: a localization whose text has not changed
      * stays as it is (its state included), other languages, comments, extraction states and
-     * strings not to translate stay, strings no longer in the source are removed.
+     * strings not to translate stay, strings no longer in the source are removed. A string
+     * without a comment gets the note of its message.
      */
     public function formatOver(TranslationFile $file, string $base): string
     {
@@ -139,7 +146,9 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
             if (($string['shouldTranslate'] ?? true) === false) {
                 $strings[$key] = $string;
             } elseif (isset($messages[$key])) {
-                $strings[$key] = $this->merge($string, $this->localizations($key, $messages[$key], $file));
+                $note = $messages[$key]->note;
+                $string = isset($string['comment']) || $note === null ? $string : ['comment' => $note, ...$string];
+                $strings[$key] = $this->merge($string, $this->localizations($key, $messages[$key]->types, $file));
             }
         }
 
@@ -149,14 +158,14 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
     }
 
     /**
-     * @return array<string, Types>
+     * @return array<string, Message>
      */
     private function sourceMessages(TranslationFile $file): array
     {
         $messages = [];
 
         foreach (($file->source() ?? new FilePathContainer())->children as $key => $message) {
-            if (!$message instanceof Types) {
+            if (!$message instanceof Message) {
                 throw XcstringsException::noAppleForm('the group "' . $key . '": a catalog has flat keys');
             }
 
@@ -251,8 +260,8 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
             foreach ($file->translations() as $locale => $tree) {
                 $translation = $tree->children[$key] ?? null;
 
-                if ($translation instanceof Types) {
-                    $localizations[self::language($locale)] = [$translation, $this->writer->write($translation, 'translated', $locale)];
+                if ($translation instanceof Message) {
+                    $localizations[self::language($locale)] = [$translation->types, $this->writer->write($translation->types, 'translated', $locale)];
                 }
             }
         } catch (XcstringsException $exception) {
