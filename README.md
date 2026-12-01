@@ -1,0 +1,1 @@
+# xcstrings-formatter-icu-i18n-translator
