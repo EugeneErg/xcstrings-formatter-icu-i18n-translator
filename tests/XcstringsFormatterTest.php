@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Tests;
 
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\FilePathContainer;
+use EugeneErg\IcuI18nTranslator\DataTransferObjects\Message;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationFile;
 use EugeneErg\IcuI18nTranslator\FileLanguages;
 use EugeneErg\IcuI18nTranslator\Testing\InMemoryTranslator;
-use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Types;
 use EugeneErg\ICUMessageFormatParser\Parser;
 use EugeneErg\XcstringsFormatterIcuI18nTranslator\Exceptions\XcstringsException;
 use EugeneErg\XcstringsFormatterIcuI18nTranslator\XcstringsFormatter;
@@ -32,7 +32,7 @@ final class XcstringsFormatterTest extends TestCase
      */
     private static function plain(FilePathContainer $tree): array
     {
-        return array_map('strval', array_filter($tree->children, static fn (FilePathContainer|Types $child): bool => $child instanceof Types));
+        return array_map(static fn (Message $child): string => (string) $child->types, array_filter($tree->children, static fn (FilePathContainer|Message $child): bool => $child instanceof Message));
     }
 
     private static function dig(mixed $value, string ...$keys): mixed
@@ -67,6 +67,26 @@ final class XcstringsFormatterTest extends TestCase
         ], self::plain($file->trees['en']));
         // "Brand" is not to be translated, the Russian "search" is not translated yet
         $this->assertSame(['%@ and %lld more', '%lld items'], array_keys($file->trees['ru']->children));
+    }
+
+    #[Test]
+    public function theCommentOfAStringIsTheNoteOfItsMessages(): void
+    {
+        $json = (string) json_encode(['sourceLanguage' => 'en', 'strings' => [
+            'Save' => ['comment' => 'A button', 'localizations' => ['ru' => ['stringUnit' => ['state' => 'translated', 'value' => 'Сохранить']]]],
+            'Open' => ['comment' => ''],
+        ]]);
+        $file = (new XcstringsFormatter())->parse($json, 'en');
+
+        foreach (['en', 'ru'] as $locale) {
+            $save = $file->trees[$locale]->children['Save'] ?? null;
+            $this->assertInstanceOf(Message::class, $save);
+            $this->assertSame('A button', $save->note);
+        }
+
+        $open = $file->trees['en']->children['Open'] ?? null;
+        $this->assertInstanceOf(Message::class, $open);
+        $this->assertNull($open->note);
     }
 
     #[Test]
@@ -230,7 +250,7 @@ final class XcstringsFormatterTest extends TestCase
         $this->expectException(XcstringsException::class);
         $this->expectExceptionMessage($message);
 
-        (new XcstringsFormatter())->format(new TranslationFile('en', ['en' => new FilePathContainer(['key' => (new Parser())->parse($icu)])]));
+        (new XcstringsFormatter())->format(new TranslationFile('en', ['en' => new FilePathContainer(['key' => new Message((new Parser())->parse($icu))])]));
     }
 
     /**
@@ -390,9 +410,9 @@ final class XcstringsFormatterTest extends TestCase
     {
         $json = (string) json_encode(['sourceLanguage' => $locale, 'strings' => ['key' => ['localizations' => [$locale => $localization]]]]);
         $message = (new XcstringsFormatter())->parse($json, $locale)->trees[$locale]->children['key'] ?? null;
-        $this->assertInstanceOf(Types::class, $message);
+        $this->assertInstanceOf(Message::class, $message);
 
-        return (string) $message;
+        return (string) $message->types;
     }
 
     /**
@@ -400,7 +420,7 @@ final class XcstringsFormatterTest extends TestCase
      */
     private function localization(string $icu, string $locale): array
     {
-        $json = (new XcstringsFormatter())->format(new TranslationFile($locale, [$locale => new FilePathContainer(['key' => (new Parser())->parse($icu)])]));
+        $json = (new XcstringsFormatter())->format(new TranslationFile($locale, [$locale => new FilePathContainer(['key' => new Message((new Parser())->parse($icu))])]));
         $localization = self::dig(json_decode($json, true, 512, JSON_THROW_ON_ERROR), 'strings', 'key', 'localizations', $locale);
         $this->assertIsArray($localization);
 

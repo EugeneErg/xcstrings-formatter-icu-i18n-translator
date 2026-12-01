@@ -78,11 +78,15 @@ plural other than `=0`, offsets, dates, nested plurals, groups of keys.
 - a localization that already says the same text stays as it is, its state (`needs_review`…) included;
 - comments, extraction states, other languages, strings with `"shouldTranslate": false`, the substitution names
   and the version of the file stay;
-- strings no longer in the source are removed, new ones are added at the end.
+- strings no longer in the source are removed, new ones are added at the end;
+- a string without a comment gets the note the translator keeps for it.
 
 A language whose texts are all `new` (added in Xcode, not translated yet) is a language of the catalog too.
 
-`getFile()` writes a new catalog from the translator's texts alone: no comments or extraction states, every unit
+The `comment` of a string is the note of its message: the translator keeps it with the key and gives it to
+providers that translate whole messages (language models).
+
+`getFile()` writes a new catalog from the translator's texts and notes alone: comments, no extraction states, every unit
 `translated`, substitutions named after their argument, strings with `"shouldTranslate": false` left out.
 
 ## Development
