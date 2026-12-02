@@ -92,12 +92,12 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
             $comment = is_string($string['comment'] ?? null) && $string['comment'] !== '' ? $string['comment'] : null;
 
             try {
-                foreach ($this->messages($key, $string, $source) as $language => $message) {
+                foreach ($this->messages($key, $string, $source) as $language => [$message, $machine]) {
                     // a language whose texts are not translated yet is still a language of the catalog
                     $trees[$language] ??= [];
 
                     if ($message !== null) {
-                        $trees[$language][$key] = new Message($message, note: $comment);
+                        $trees[$language][$key] = new Message($message, note: $comment, machine: $machine);
                     }
                 }
             } catch (XcstringsException $exception) {
@@ -177,7 +177,7 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
 
     /**
      * @param array<mixed> $string the string in the catalog
-     * @param array<string, array{Types, array<string, mixed>}> $written language => the message and its localization
+     * @param array<string, array{Types, array<string, mixed>, bool|null}> $written language => the message and its localization
      *
      * @return array<mixed>
      */
@@ -185,10 +185,15 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
     {
         $localizations = is_array($string['localizations'] ?? null) ? $string['localizations'] : [];
 
-        foreach ($written as $language => [$message, $localization]) {
+        foreach ($written as $language => [$message, $localization, $machine]) {
             $current = $localizations[$language] ?? null;
 
-            if (!is_array($current) || !$this->says($current, $message, $language)) {
+            // a text the catalog already says stays, unless its review mark has to change
+            if (
+                !is_array($current)
+                || !$this->says($current, $message, $language)
+                || ($machine !== null && LocalizationReader::needsReview($current) !== $machine)
+            ) {
                 $localizations[$language] = $localization;
             }
         }
@@ -217,7 +222,8 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
     /**
      * @param array<mixed> $string
      *
-     * @return array<string, Types|null> language => message, null when not translated yet
+     * @return array<string, array{Types|null, bool|null}> language => the message (null when not translated
+     *                                                     yet) and whether it waits for review (null for the source)
      */
     private function messages(string $key, array $string, string $source): array
     {
@@ -235,7 +241,10 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
             }
             $icu = $this->reader->read($localization, $language === $source, (string) $language);
 
-            $messages[(string) $language] = $icu === null ? null : $this->parseIcu($icu);
+            $messages[(string) $language] = [
+                $icu === null ? null : $this->parseIcu($icu),
+                $language === $source ? null : LocalizationReader::needsReview($localization),
+            ];
         }
 
         return $messages;
@@ -245,7 +254,7 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
      * The localizations of a string, sorted by language: none for the source of a string
      * extracted from code, whose source text is its key.
      *
-     * @return array<string, array{Types, array<string, mixed>}> language => the message and its localization
+     * @return array<string, array{Types, array<string, mixed>, bool|null}> language => the message and its localization
      */
     private function localizations(string $key, Types $message, TranslationFile $file): array
     {
@@ -254,14 +263,15 @@ final readonly class XcstringsFormatter implements MergingFormatterInterface
             $source = $this->writer->write($message, 'translated', $file->sourceLocale);
 
             if ($source !== ['stringUnit' => ['state' => 'translated', 'value' => $key]]) {
-                $localizations[self::language($file->sourceLocale)] = [$message, $source];
+                $localizations[self::language($file->sourceLocale)] = [$message, $source, null];
             }
 
             foreach ($file->translations() as $locale => $tree) {
                 $translation = $tree->children[$key] ?? null;
 
                 if ($translation instanceof Message) {
-                    $localizations[self::language($locale)] = [$translation->types, $this->writer->write($translation->types, 'translated', $locale)];
+                    $state = $translation->machine === true ? 'needs_review' : 'translated';
+                    $localizations[self::language($locale)] = [$translation->types, $this->writer->write($translation->types, $state, $locale), $translation->machine];
                 }
             }
         } catch (XcstringsException $exception) {
