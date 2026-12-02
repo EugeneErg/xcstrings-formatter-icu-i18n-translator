@@ -51,6 +51,9 @@ The conversion of numbers is exact ([printf-format-parser](https://github.com/Eu
 
 - A string's source is its source-language localization or, for a string extracted from code, its key.
 - A translation is taken only if all of it is translated: no `stringUnit` with state `new` or an empty value.
+- `needs_review` marks a machine translation (core 4.3, `Message::$machine`): a translation with a unit in that
+  state is read as a machine one; a provider's translation is written `needs_review`, a person's `translated`. A
+  state set back to `translated` in Xcode approves the text.
 - A string without arguments is text: `100% sure` stays `100% sure`. So is one with a percent sign that cannot
   be a format: `50% off %@` (`% o`).
 - Strings with `"shouldTranslate": false` are left out.
@@ -75,7 +78,8 @@ plural other than `=0`, offsets, dates, nested plurals, groups of keys.
 
 - the languages asked for (all languages of the catalog when none are) get their texts, missing ones
   machine-translated;
-- a localization that already says the same text stays as it is, its state (`needs_review`…) included;
+- a localization that already says the same text stays as it is, unless its review mark has to change (a
+  translation approved or made by a provider since);
 - comments, extraction states, other languages, strings with `"shouldTranslate": false`, the substitution names
   and the version of the file stay;
 - strings no longer in the source are removed, new ones are added at the end;

@@ -32,12 +32,20 @@ final class FormatOverTest extends TestCase
         return (string) json_encode(['sourceLanguage' => 'en', 'strings' => ['Hello' => ['localizations' => $localizations]], 'version' => '1.0']);
     }
 
-    private static function file(string $russian): TranslationFile
+    private static function file(string $russian, bool|null $machine = null): TranslationFile
     {
         return new TranslationFile('en', [
             'en' => new FilePathContainer(['Hello' => new Message((new Parser())->parse('Hello'))]),
-            'ru' => new FilePathContainer(['Hello' => new Message((new Parser())->parse($russian))]),
+            'ru' => new FilePathContainer(['Hello' => new Message((new Parser())->parse($russian), machine: $machine)]),
         ]);
+    }
+
+    private static function message(TranslationFile $file, string $locale): Message
+    {
+        $message = $file->trees[$locale]->children['Hello'] ?? null;
+        self::assertInstanceOf(Message::class, $message);
+
+        return $message;
     }
 
     private static function decode(string $json): mixed
@@ -142,6 +150,30 @@ final class FormatOverTest extends TestCase
 
         $catalog = self::decode($memory->translator->updateFile('xcstrings', 'app', $base));
 
-        $this->assertSame(['state' => 'translated', 'value' => 'Привет'], self::dig($catalog, 'strings', 'Hello', 'localizations', 'ru', 'stringUnit'));
+        $this->assertSame(['state' => 'needs_review', 'value' => 'Привет'], self::dig($catalog, 'strings', 'Hello', 'localizations', 'ru', 'stringUnit'), 'a provider\'s');
+    }
+
+    #[Test]
+    public function theReviewMarkFollowsWhoMadeTheTranslation(): void
+    {
+        $base = self::catalog(['ru' => ['stringUnit' => ['state' => 'needs_review', 'value' => 'Привет']]]);
+        $approved = self::decode((new XcstringsFormatter())->formatOver(self::file('Привет', false), $base));
+        $marked = self::decode((new XcstringsFormatter())->formatOver(self::file('Привет', true), self::catalog(['ru' => ['stringUnit' => ['state' => 'translated', 'value' => 'Привет']]])));
+
+        $this->assertSame('translated', self::dig($approved, 'strings', 'Hello', 'localizations', 'ru', 'stringUnit', 'state'));
+        $this->assertSame('needs_review', self::dig($marked, 'strings', 'Hello', 'localizations', 'ru', 'stringUnit', 'state'));
+    }
+
+    #[Test]
+    public function needsReviewIsReadAsAMachineTranslation(): void
+    {
+        $file = (new XcstringsFormatter())->parse(self::catalog(['ru' => ['variations' => ['plural' => [
+            'one' => ['stringUnit' => ['state' => 'translated', 'value' => '%lld один']],
+            'other' => ['stringUnit' => ['state' => 'needs_review', 'value' => '%lld много']],
+        ]]], 'de' => ['stringUnit' => ['state' => 'translated', 'value' => 'Hallo']]]), 'en');
+
+        $this->assertTrue(self::message($file, 'ru')->machine, 'a form waits for review');
+        $this->assertFalse(self::message($file, 'de')->machine);
+        $this->assertNull(self::message($file, 'en')->machine, 'the source');
     }
 }

@@ -32,6 +32,27 @@ final readonly class LocalizationReader
     }
 
     /**
+     * Whether a text of the localization waits for review (state "needs_review", as Xcode marks
+     * a translation to check): the mark of a machine translation.
+     *
+     * @param array<mixed> $node
+     */
+    public static function needsReview(array $node): bool
+    {
+        foreach ($node as $key => $value) {
+            if ($key === 'stringUnit' && is_array($value) && ($value['state'] ?? null) === 'needs_review') {
+                return true;
+            }
+
+            if (is_array($value) && self::needsReview($value)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @param array<array-key, string> $forms category => ICU source
      */
     private static function pluralSource(string $variable, array $forms): string
